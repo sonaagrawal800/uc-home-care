@@ -8,7 +8,7 @@
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:#e9efe9;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;justify-content:center;padding:12px}
-.phone{width:100%;max-width:400px;height:820px;max-height:calc(100dvh - 24px);display:flex;flex-direction:column;background:#000;color:#e9edef;border:8px solid #111214;border-radius:44px;overflow:hidden}
+.phone{width:100%;max-width:400px;height:calc(100dvh - 24px);max-height:820px;display:flex;flex-direction:column;background:#000;color:#e9edef;border:8px solid #111214;border-radius:44px;overflow:hidden}
 header{display:flex;gap:10px;align-items:center;padding:18px 16px 10px;background:#0b0b0b}
 header div{flex:1}
 header small{display:block;color:#8b9499}
@@ -25,10 +25,25 @@ form{display:flex;gap:8px;padding:8px 10px 18px}
 input{flex:1;min-width:0;border:0;border-radius:22px;padding:11px 15px;background:#1b1d1f;color:#e9edef;font:inherit}
 :focus-visible{outline:2px solid #53bdeb}
 @media (max-width:500px){body{padding:0}.phone{border:0;border-radius:0;height:100dvh;max-height:none}}
+[hidden]{display:none!important}
+#intro{display:none;flex:1;overflow-y:auto;flex-direction:column;align-items:center;gap:12px;padding:28px 18px;background:#eef5ef;color:#14231a;text-align:center}
+.show-intro>*{display:none!important}
+.show-intro>#intro{display:flex!important}
+#intro h1,#intro p{margin:0}
+#qr{background:#fff;padding:14px;border-radius:16px;min-height:228px}
+#open{background:#1aa05a;color:#fff;font-weight:700;padding:12px 20px}
 </style>
 </head>
 <body>
-<main class="phone">
+<main class="phone show-intro">
+  <section id="intro">
+    <h1>🏡 HomeCare AI</h1>
+    <p>Your home. One less worry.</p>
+    <p>Get timely heads-ups when your home needs some care. Scan the code and answer a few quick questions.</p>
+    <div id="qr"></div>
+    <b>Scan to get started</b>
+    <button id="open" type="button">Open HomeCare AI</button>
+  </section>
   <header>
     <span aria-hidden="true">🏡</span>
     <div><b>HomeCare AI</b><small>Your home care buddy (demo)</small></div>
@@ -41,6 +56,7 @@ input{flex:1;min-width:0;border:0;border-radius:22px;padding:11px 15px;backgroun
     <button type="submit">Send</button>
   </form>
 </main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 "use strict";
 /* Streamlit bridge: AI requests go to the Python server, which holds the API key. */
@@ -48,21 +64,48 @@ const send = (type, extra) => window.parent.postMessage({ isStreamlitMessage: tr
 let aiMode = "rules";
 const pending = new Map();
 
+const DEFAULT_URL = "https://uc-home-care-aavv5vtxubezhfsi4sfrmv.streamlit.app";
+let qrUrl = "", frameHeight = 760, routed = false;
+try { frameHeight = Math.max(520, Math.min(860, window.parent.innerHeight - 80)); } catch (e) {}
+
+function drawQR(base) {
+  const url = new URL(base || DEFAULT_URL);
+  url.searchParams.set("view", "chat");
+  if (url.href === qrUrl) return;
+  const box = document.getElementById("qr");
+  box.replaceChildren();
+  if (!window.QRCode) { box.textContent = "QR code could not load. Use the button below."; return; }
+  new QRCode(box, { text: url.href, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M });
+  qrUrl = url.href;
+}
+
+function showChat() { document.querySelector("main").classList.remove("show-intro"); }
+
+function route(entry) {
+  if (routed) return;
+  routed = true;
+  let isChat = entry === "#chat";
+  try { isChat = new URLSearchParams(window.parent.location.search).get("view") === "chat"; } catch (e) {}
+  if (isChat) showChat();
+}
+
 window.addEventListener("message", (event) => {
   const data = event.data;
   if (!data || data.type !== "streamlit:render") return;
   const args = data.args || {};
   aiMode = ["claude", "llm"].includes(args.ai_mode) ? args.ai_mode : "rules";
+  drawQR(args.app_url);
+  route(args.entry);
   for (const [id, done] of pending) {
     const reply = (args.responses || {})[id];
     if (reply === undefined) continue;
     pending.delete(id);
     done(reply.error ? null : reply.text);
   }
-  send("streamlit:setFrameHeight", { height: 860 });
+  send("streamlit:setFrameHeight", { height: frameHeight });
 });
 send("streamlit:componentReady", { apiVersion: 1 });
-send("streamlit:setFrameHeight", { height: 860 });
+send("streamlit:setFrameHeight", { height: frameHeight });
 
 function askAI(prompt) {
   return new Promise((resolve) => {
@@ -198,6 +241,8 @@ function start() {
   askNext();
 }
 $("reset").onclick = start;
+$("open").onclick = showChat;
+drawQR();
 start();
 </script>
 </body>
