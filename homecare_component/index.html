@@ -24,6 +24,9 @@
     if (touch) {
       try { h = window.parent.innerHeight; } catch (e) { h = window.screen.height; }
     }
+    if (!touch && document.querySelector(".intro")) {
+      try { h = Math.max(560, window.parent.innerHeight - 70); } catch (e) {}
+    }
     send("streamlit:setFrameHeight", { height: h });
   }
 
@@ -92,6 +95,7 @@
       return name === "sample" ? sample : null;
     }
   };
+  window.HOMECARE_SIZE_FRAME = sizeFrame;
   window.addEventListener("resize", sizeFrame);
   send("streamlit:componentReady", { apiVersion: 1 });
 })();
@@ -393,6 +397,20 @@ button { font: inherit; cursor: pointer; }
 .mini[aria-pressed="true"] { border-color: var(--brand); background: var(--panel-tint); }
 .field .hint { font-size: 12px; color: var(--page-soft); margin: 6px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
 .field .hint.err { color: var(--warn); }
+/* ---- compact introduction: fits one screen ---- */
+.intro { padding: 8px 14px 10px; gap: 8px; }
+.intro > * { flex-shrink: 0; }
+.intro .pro { margin: -6px 0 -10px; }
+.intro .pro svg { width: 82px; }
+.intro .speech { padding: 10px 14px; font-size: 13.5px; line-height: 1.4; }
+.intro .speech small { margin-top: 5px; font-size: 11px; }
+.intro .qrcard { padding: 10px; }
+.intro .qrcard .logo { display: none; }
+.intro .qrcard h2 { font-size: 18px; }
+.intro .qrbox { margin: 4px 0; }
+.intro .qrbox svg, .intro .qrbox .qrfallback { width: 190px; }
+.intro .qrbox svg { height: 190px; }
+.intro .openbtn { padding: 11px 18px; }
 </style>
 </head>
 <body>
@@ -2288,6 +2306,7 @@ async function setMode(mode) {
 
 /* ================= main render + boot ================= */
 function render() {
+  requestAnimationFrame(fitPhone);
   renderMentor();
   if (S.screen === "intro") { builtScreen = "intro"; renderIntro(); }
   else if (S.screen === "chatlist") { builtScreen = "chatlist"; renderList(); }
@@ -2538,7 +2557,12 @@ function fitPhone() {
   const stage = document.querySelector(".stage");
   const barH = stage && !stage.classList.contains("customer") ? 160 : 0; // mentor view always reserves room for the control, so the phone never jumps in size
   const z = Math.min(1, (innerWidth - 16) / 415); // actual iPhone size; only shrinks if the window is narrower than the phone itself
-  root.style.setProperty("--pz", z.toFixed(3));
+  let fit = z;
+  if (document.querySelector(".intro")) {
+    try { fit = Math.min(z, (Math.max(560, window.parent.innerHeight - 70) - 44) / 876); } catch (e) {}
+  }
+  root.style.setProperty("--pz", fit.toFixed(3));
+  if (window.HOMECARE_SIZE_FRAME) window.HOMECARE_SIZE_FRAME();
 }
 window.addEventListener("resize", fitPhone);
 
