@@ -1177,6 +1177,37 @@ function getQ(id) {
   }
 }
 
+/* City check: Urban Company city list saved in the app (not a live lookup). */
+const MORE_CITIES = "Agra|Ahmedabad|Ajmer|Akola|Aligarh|Alwar|Ambala|Amravati|Amritsar|Aurangabad|Ballia|Banaskantha|Bareilly|Bathinda|Beed|Begusarai|Bhagalpur|Bhandara|Bharatpur|Bharuch|Bhilwara|Bhojpur|Bhopal|Bhubaneswar|Bilaspur|Buldhana|Burhanpur|Cachar|Chandauli|Chandigarh|Chandrapur|Chhindwara|Chikkaballapur|Chitradurga|Coimbatore|Cuttack|Darjeeling|Davanagere|Dehradun|Dindigul|Erode|Etah|Etawah|Firozabad|Ganjam|Garhwa|Ghazipur|Gondia|Gorakhpur|Guna|Guntur|Guwahati|Gwalior|Hapur|Hassan|Hazaribagh|Hisar|Hunsur|Imphal|Indore|Jabalpur|Jaipur|Jalgaon|Jalna|Jammu|Jamshedpur|Jaunpur|Jhajjar|Jhansi|Jodhpur|Jorhat|Kalaburgi|Kanpur|Karur|Khammam|Khandwa|Kheri|Kochi|Kolar|Kolhapur|Kolkata|Kota|Kozhikode|Krishnagiri|Latur|Lucknow|Ludhiana|Madurai|Mahesana|Maldah|Mangaluru|Mau|Meerut|Mirzapur|Moradabad|Murud|Muzaffarpur|Mysore|Nagercoil|Nagpur|Nainital|Nalanda|Nanded|Nandurbar|Nashik|North Goa|Palakkad|Patiala|Patna|Pratapgarh|Prayagraj|Puducherry|Purba Bardhaman|Purbi Champaran|Raigad|Raipur|Rajahmundry|Rajkot|Ranchi|Ratlam|Ratnagiri|Sagar|Saharsa|Samastipur|Sambalpur|Sangli|Saran|Satara|Satna|Shahjahanpur|Shimoga|Singrauli|Siwan|Solan|Solapur|Sonipat|Srikakulam|Sultanpur|Surat|Suryapet|Thiruvananthapuram|Thoothukudi|Thrissur|Tiruchirappalli|Tirupati|Tiruppur|Tumakuru|Udaipur|Udupi|Ujjain|Vadodara|Valsad|Varanasi|Vellore|Vijayapura|Vijayawada|Visakhapatnam|Warangal|Wardha|West Tripura|YSR Kadapa|Yavatmal".split("|");
+const ALIASES = { bangalore: "Bengaluru", bombay: "Mumbai", thane: "Mumbai", "navi mumbai": "Mumbai", delhi: "Delhi NCR", "new delhi": "Delhi NCR", gurgaon: "Delhi NCR", gurugram: "Delhi NCR", noida: "Delhi NCR", ghaziabad: "Delhi NCR", faridabad: "Delhi NCR", secunderabad: "Hyderabad", madras: "Chennai", poona: "Pune", mysuru: "Mysore", mangalore: "Mangaluru", calcutta: "Kolkata", cochin: "Kochi", trivandrum: "Thiruvananthapuram", baroda: "Vadodara", vizag: "Visakhapatnam", allahabad: "Prayagraj", goa: "North Goa", pondicherry: "Puducherry", trichy: "Tiruchirappalli" };
+const MAIN_CITIES = ["Mumbai", "Bengaluru", "Delhi NCR", "Pune", "Hyderabad", "Chennai"];
+
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
+/* Returns { name, exact } or null. Allows one wrong letter (two for long names). */
+function matchCity(input) {
+  const n = String(input).toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+  if (n.length < 3) return null;
+  if (Object.hasOwn(ALIASES, n)) return { name: ALIASES[n], exact: true };
+  const all = [...MAIN_CITIES, ...MORE_CITIES];
+  const hit = all.find(c => c.toLowerCase() === n);
+  if (hit) return { name: hit, exact: true };
+  const tolerance = n.length >= 8 ? 2 : n.length >= 5 ? 1 : 0;
+  let best = null, bestDistance = tolerance + 1;
+  for (const c of [...all, ...Object.keys(ALIASES)]) {
+    const distance = editDistance(n, c.toLowerCase());
+    if (distance < bestDistance) { bestDistance = distance; best = ALIASES[c] || c; }
+  }
+  return best ? { name: best, exact: false } : null;
+}
+
 function route(id, v) {
   const a = S.answers;
   switch (id) {
@@ -1208,11 +1239,19 @@ function route(id, v) {
       track("city_selected", { city: v });
       S.funnel.cityAt = Date.now();
       return { next: "DONE", ack: CITY_ACK[v] };
-    case "city_other":
-      a.cityOther = v;
-      track("city_selected", { city: "Other", typed: true });
+    case "city_other": {
+      const m = matchCity(v);
+      if (!m) {
+        track("city_not_found", { typed: String(v).slice(0, 40) });
+        return { next: "city_other", ack: "Hmm, I couldn't find that city on my Urban Company list. 😕 Please check the spelling." };
+      }
+      const main = MAIN_CITIES.includes(m.name);
+      a.city = main ? m.name : "Other";
+      a.cityOther = main ? null : m.name;
+      track("city_selected", { city: a.city, typed: true, matched: m.name });
       S.funnel.cityAt = Date.now();
-      return { next: "DONE", ack: `${v}, lovely! 🙌` };
+      return { next: "DONE", ack: m.exact ? `${m.name}, lovely! 🙌` : `${m.name} it is! 🙌` };
+    }
   }
 }
 
