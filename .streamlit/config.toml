@@ -1,0 +1,7 @@
+[theme]
+base = "light"
+backgroundColor = "#e9efe9"
+
+[client]
+toolbarMode = "minimal"
+showSidebarNavigation = false
